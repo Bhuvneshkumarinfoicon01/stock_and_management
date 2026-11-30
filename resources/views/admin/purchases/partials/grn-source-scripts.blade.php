@@ -28,9 +28,14 @@
     const $supplier = $('#' + @json($supplierSelectId));
     const $store = $('#' + @json($storeSelectId));
     const $tbody = $('#' + prefix + '_product_tbody');
+    const baseInvoiceOptions = $piSelect.find('option').map(function () {
+        return this.cloneNode(true);
+    }).get();
     const poGrnContextUrlTemplate = @json($poGrnContextUrl);
     const piItemsUrlTemplate = @json($piItemsUrl);
     const createInvoiceUrl = @json($createInvoiceUrl);
+    const initialPurchaseOrderId = @json($initialPurchaseOrderId ?? '');
+    const initialPurchaseInvoiceId = @json($initialPurchaseInvoiceId ?? '');
 
     let suppressLinkedChange = false;
     let pendingReceiveItems = null;
@@ -39,6 +44,48 @@
     function recalcTotals() {
         if (window.InvoicePerLineTax) {
             window.InvoicePerLineTax.calculateTotals({ tbodySelector: '#' + prefix + '_product_tbody' });
+        }
+    }
+
+    function filterOptionsBySupplier($select, supplierId) {
+        let selectedOptionHidden = false;
+        const linkedInvoicesOnly = $select.is($piSelect) && !!$poSelect.val();
+        $select.find('option').each(function () {
+            const optionSupplierId = $(this).attr('data-supplier-id');
+            const linkedToPurchaseOrder = $(this).attr('data-linked-po') === '1';
+            const supplierMatches = !supplierId || !optionSupplierId || String(optionSupplierId) === String(supplierId);
+            const visible = !this.value || (supplierMatches && (!linkedInvoicesOnly || linkedToPurchaseOrder));
+            this.hidden = !visible;
+            if (!visible && this.selected) {
+                selectedOptionHidden = true;
+            }
+        });
+        if (selectedOptionHidden) {
+            $select.val('');
+        }
+        return selectedOptionHidden;
+    }
+
+    function restoreBaseInvoiceOptions() {
+        $piSelect.empty();
+        baseInvoiceOptions.forEach(function (option, index) {
+            const clone = option.cloneNode(true);
+            clone.selected = index === 0;
+            $piSelect.append(clone);
+        });
+        $piSelect.val('');
+        filterOptionsBySupplier($piSelect, $supplier.val());
+    }
+
+    function filterSupplierDocuments() {
+        const supplierId = $supplier.val();
+        const invalidPurchaseOrder = filterOptionsBySupplier($poSelect, supplierId);
+        const invalidInvoice = filterOptionsBySupplier($piSelect, supplierId);
+        if (invalidPurchaseOrder) {
+            restoreBaseInvoiceOptions();
+            loadProductRows([]);
+        } else if (invalidInvoice) {
+            loadProductRows([]);
         }
     }
 
@@ -72,6 +119,8 @@
         suppressLinkedChange = true;
         if ($supplier.length && header.supplier_id) {
             $supplier.val(String(header.supplier_id));
+            filterOptionsBySupplier($poSelect, header.supplier_id);
+            filterOptionsBySupplier($piSelect, header.supplier_id);
         }
         if (header.store_id) {
             $store.val(String(header.store_id));
@@ -79,23 +128,26 @@
         suppressLinkedChange = false;
     }
 
-    function populateInvoiceOptions(invoices, selectedId) {
-        const current = selectedId ? String(selectedId) : ($piSelect.val() || '');
-        $piSelect.find('option[data-linked-po="1"]').remove();
+    function populateInvoiceOptions(invoices, selectedId, supplierId) {
+        $piSelect.empty();
+        const placeholder = baseInvoiceOptions.find(function (option) {
+            return !option.value;
+        });
+        if (placeholder) {
+            $piSelect.append(placeholder.cloneNode(true));
+        }
         (invoices || []).forEach(function (inv) {
             const $opt = $('<option>', {
                 value: String(inv.id),
                 text: inv.label,
-            }).attr('data-linked-po', '1');
+            }).attr({
+                'data-linked-po': '1',
+                'data-supplier-id': supplierId || '',
+            });
             $piSelect.append($opt);
         });
-        if (selectedId) {
-            $piSelect.val(String(selectedId));
-        } else if (current && $piSelect.find('option[value="' + current + '"]').length) {
-            $piSelect.val(current);
-        } else {
-            $piSelect.val('');
-        }
+        $piSelect.val(selectedId ? String(selectedId) : '');
+        filterOptionsBySupplier($piSelect, supplierId || $supplier.val());
     }
 
     function showNoInvoiceAlert(poNumber) {
@@ -225,11 +277,12 @@
 
     function loadPurchaseOrderGrnContext(poId, invoiceId) {
         if (!poId) {
-            $piSelect.find('option[data-linked-po="1"]').remove();
+            restoreBaseInvoiceOptions();
             loadProductRows([]);
             return;
         }
 
+        populateInvoiceOptions([], null, $supplier.val());
         const url = poGrnContextUrlTemplate.replace('__PO__', poId);
         $.ajax({
             url: url,
@@ -248,7 +301,7 @@
                         title: 'Already received',
                         text: response.message || 'This purchase order has already been fully received.',
                     });
-                    populateInvoiceOptions([], null);
+                    populateInvoiceOptions([], null, po.supplier_id);
                     loadProductRows([]);
                     return;
                 }
@@ -259,18 +312,18 @@
                         title: 'Batch purchase',
                         text: response.message || 'This purchase invoice is part of a confirmed batch purchase.',
                     });
-                    populateInvoiceOptions([], null);
+                    populateInvoiceOptions([], null, po.supplier_id);
                     loadProductRows([]);
                     return;
                 }
 
                 if (!response.has_confirmed_invoice) {
                     showNoInvoiceAlert(po.po_number);
-                    populateInvoiceOptions([], null);
+                    populateInvoiceOptions([], null, po.supplier_id);
                     return;
                 }
 
-                populateInvoiceOptions(response.purchase_invoices || [], response.selected_invoice_id);
+                populateInvoiceOptions(response.purchase_invoices || [], response.selected_invoice_id, po.supplier_id);
 
                 if (!response.selected_invoice_id) {
                     Swal.fire({
@@ -316,7 +369,11 @@
                 setHeaderFields(inv);
                 suppressLinkedChange = true;
                 if (inv.purchase_order_id) {
+                    $piSelect.find('option').filter(function () {
+                        return String(this.value) === String(invoiceId);
+                    }).attr('data-linked-po', '1');
                     $poSelect.val(String(inv.purchase_order_id));
+                    filterOptionsBySupplier($piSelect, inv.supplier_id);
                 }
                 suppressLinkedChange = false;
                 loadProductRows(response.items || []);
@@ -344,9 +401,14 @@
             return;
         }
         $piSelect.find('option[data-linked-po="1"]').remove();
+        filterOptionsBySupplier($piSelect, $supplier.val());
         if (!$piSelect.val()) {
             loadProductRows([]);
         }
+    });
+
+    $supplier.on('change.grnSupplierFilter', function () {
+        filterSupplierDocuments();
     });
 
     $piSelect.on('change', function () {
@@ -404,5 +466,9 @@
         loadPurchaseInvoiceItems(@json($initialPurchaseInvoiceId));
     }
     @endif
+
+    if (!initialPurchaseOrderId && !initialPurchaseInvoiceId) {
+        filterSupplierDocuments();
+    }
 })(jQuery);
 </script>

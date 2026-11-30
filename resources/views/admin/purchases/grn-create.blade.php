@@ -27,7 +27,7 @@
                         <select name="purchase_order_id" id="grn_purchase_order_id" class="form-select">
                             <option value="">—</option>
                             @foreach($purchaseOrders as $po)
-                                <option value="{{ $po->id }}" @selected(old('purchase_order_id', $selectedPurchaseOrderId)==$po->id)>{{ $po->po_number }}</option>
+                                <option value="{{ $po->id }}" data-supplier-id="{{ $po->supplier_id }}" @selected(old('purchase_order_id', $selectedPurchaseOrderId)==$po->id)>{{ $po->po_number }}</option>
                             @endforeach
                         </select>
                         <small class="text-muted">Optional — requires a linked purchase invoice.</small>
@@ -37,7 +37,7 @@
                         <select name="supplier_purchase_invoice_id" id="grn_purchase_invoice_id" class="form-select">
                             <option value="">—</option>
                             @foreach($purchaseInvoices as $inv)
-                                <option value="{{ $inv->id }}" @selected(old('supplier_purchase_invoice_id', $selectedPurchaseInvoiceId)==$inv->id)>
+                                <option value="{{ $inv->id }}" data-supplier-id="{{ $inv->supplier_id }}" @selected(old('supplier_purchase_invoice_id', $selectedPurchaseInvoiceId)==$inv->id)>
                                     {{ $inv->internal_invoice_number ?: ($inv->invoice_number ?: ('#'.$inv->id)) }}
                                     @if($inv->invoice_number && $inv->internal_invoice_number) (Supplier: {{ $inv->invoice_number }}) @endif
                                 </option>

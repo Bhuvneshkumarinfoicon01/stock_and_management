@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class PurchaseReturnItem extends Model
 {
     protected $fillable = [
-        'purchase_return_id', 'product_id', 'product_name', 'qty', 'unit_price', 'line_total',
+        'purchase_return_id', 'supplier_purchase_invoice_item_id', 'product_id', 'product_name', 'qty', 'unit_price', 'line_total',
         'is_taxable', 'tax_rate', 'tax_amount',
     ];
 
@@ -27,5 +27,10 @@ class PurchaseReturnItem extends Model
     public function purchaseReturn(): BelongsTo
     {
         return $this->belongsTo(PurchaseReturn::class);
+    }
+
+    public function supplierPurchaseInvoiceItem(): BelongsTo
+    {
+        return $this->belongsTo(SupplierPurchaseInvoiceItem::class);
     }
 }

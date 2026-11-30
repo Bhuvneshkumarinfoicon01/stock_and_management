@@ -103,9 +103,24 @@ class InventoryValuationService
      *
      * @return array{qty: int, value: float}
      */
-    public function valueForStoreProduct(int $storeId, string $productId, Carbon $asAt): array
-    {
-        $state = $this->replayMovements($storeId, $productId, $asAt, null, $this->method(), true);
+    public function valueForStoreProduct(
+        int $storeId,
+        string $productId,
+        Carbon $asAt,
+        ?int $quantityOverride = null,
+    ): array {
+        $method = $this->method();
+        $state = $this->replayMovements($storeId, $productId, $asAt, null, $method, true);
+        if ($quantityOverride !== null) {
+            $state = $this->reconcileValuationQuantity(
+                $state,
+                max(0, $quantityOverride),
+                $method,
+                $storeId,
+                $productId,
+            );
+        }
+
         $qty = $state['qty'];
         if ($qty <= 0.0000001) {
             return ['qty' => 0, 'value' => 0.0];
@@ -115,6 +130,66 @@ class InventoryValuationService
             'qty' => (int) round($qty),
             'value' => round($state['value'], 2),
         ];
+    }
+
+    /**
+     * Reconcile a current report balance to the stock ledger, valuing any
+     * discrepancy as an issue or receipt under the selected method.
+     *
+     * @param  array{qty: float, value: float, layers: array<int, array{qty: float, unit_cost: float}>}  $state
+     * @return array{qty: float, value: float, layers: array<int, array{qty: float, unit_cost: float}>}
+     */
+    private function reconcileValuationQuantity(
+        array $state,
+        int $targetQty,
+        string $method,
+        int $storeId,
+        string $productId,
+    ): array {
+        $difference = $targetQty - $state['qty'];
+        if (abs($difference) <= 0.0000001) {
+            return $state;
+        }
+
+        if ($difference < 0) {
+            $qtyToRemove = abs($difference);
+            if ($method === self::METHOD_AVCO) {
+                $unitCost = $state['qty'] > 0 ? $state['value'] / $state['qty'] : 0.0;
+                $state['qty'] = (float) $targetQty;
+                $state['value'] = $state['qty'] * $unitCost;
+                $state['layers'] = $state['qty'] > 0
+                    ? [['qty' => $state['qty'], 'unit_cost' => $unitCost]]
+                    : [];
+
+                return $state;
+            }
+
+            $this->consumeLayers($state['layers'], $qtyToRemove, $method);
+            $state['qty'] = 0.0;
+            $state['value'] = 0.0;
+            foreach ($state['layers'] as $layer) {
+                $state['qty'] += $layer['qty'];
+                $state['value'] += $layer['qty'] * $layer['unit_cost'];
+            }
+
+            return $state;
+        }
+
+        $unitCost = $this->fallbackUnitCost($storeId, $productId);
+        if ($unitCost <= 0 && $state['qty'] > 0) {
+            $unitCost = $state['value'] / $state['qty'];
+        }
+
+        $additionalQty = $difference;
+        $state['qty'] = (float) $targetQty;
+        $state['value'] += $additionalQty * $unitCost;
+        if ($method === self::METHOD_AVCO) {
+            $state['layers'] = [['qty' => $state['qty'], 'unit_cost' => $state['value'] / $state['qty']]];
+        } else {
+            $state['layers'][] = ['qty' => $additionalQty, 'unit_cost' => $unitCost];
+        }
+
+        return $state;
     }
 
     /**
@@ -130,6 +205,7 @@ class InventoryValuationService
         ?int $excludeOrderId = null,
         float $alreadyIssuedQty = 0.0,
         ?string $method = null,
+        bool $includeTransfers = true,
     ): float {
         $qty = round($qty, 4);
         if ($storeId <= 0 || $productId === '' || $qty <= 0) {
@@ -138,7 +214,7 @@ class InventoryValuationService
 
         $asAt ??= now();
         $method = $this->normalizeMethod($method);
-        $state = $this->replayMovements($storeId, $productId, $asAt, $excludeOrderId, $method, true);
+        $state = $this->replayMovements($storeId, $productId, $asAt, $excludeOrderId, $method, $includeTransfers);
 
         if ($method === self::METHOD_AVCO) {
             $average = $state['qty'] > 0.0000001
@@ -264,18 +340,27 @@ class InventoryValuationService
                     continue;
                 }
 
-                $valuation = $this->valueForStoreProduct((int) $store->id, (string) $productId, $asAt);
-                if ($valuation['qty'] <= 0) {
+                // Current on-hand quantity is authoritative; backdated reports use the movement replay.
+                $quantityOverride = $asAt->isSameDay(now()) ? (int) ($stock->quantity ?? 0) : null;
+                $valuation = $this->valueForStoreProduct(
+                    (int) $store->id,
+                    (string) $productId,
+                    $asAt,
+                    $quantityOverride,
+                );
+                $quantity = $valuation['qty'];
+
+                if ($quantity <= 0) {
                     $storeData[(string) $store->id] = null;
 
                     continue;
                 }
 
                 $storeData[(string) $store->id] = [
-                    'qty' => $valuation['qty'],
+                    'qty' => $quantity,
                     'value' => $valuation['value'],
                 ];
-                $combinedQty += $valuation['qty'];
+                $combinedQty += $quantity;
                 $combinedValue += $valuation['value'];
             }
 
@@ -326,7 +411,7 @@ class InventoryValuationService
         $qtyOnHand = 0.0;
         $valueOnHand = 0.0;
 
-        foreach ($this->movementEvents($storeId, $productId, $asAt, $excludeOrderId, $includeTransfers) as $event) {
+        foreach ($this->movementEvents($storeId, $productId, $asAt, $excludeOrderId, $includeTransfers, $method) as $event) {
             $eventQty = (float) $event['qty'];
             if ($eventQty <= 0) {
                 continue;
@@ -408,6 +493,7 @@ class InventoryValuationService
         Carbon $asAt,
         ?int $excludeOrderId,
         bool $includeTransfers,
+        string $method,
     ): array {
         $asAtDate = $asAt->toDateString();
         $events = [];
@@ -597,7 +683,10 @@ class InventoryValuationService
             $transferItems = StockTransferItem::query()
                 ->join('stock_transfers as st', 'stock_transfer_items.reference_no', '=', 'st.reference_no')
                 ->where('stock_transfer_items.product_id', $productId)
-                ->where('stock_transfer_items.status', 1)
+                ->where(function ($query) {
+                    $query->whereNull('stock_transfer_items.status')
+                        ->orWhere('stock_transfer_items.status', 1);
+                })
                 ->where(function ($query) use ($storeId) {
                     $query->where('st.store_from', $storeId)
                         ->orWhere('st.store_to', $storeId);
@@ -622,12 +711,17 @@ class InventoryValuationService
                 $leaving = (int) $item->store_from === $storeId;
                 $unitCost = null;
                 if (! $leaving) {
-                    $unitCost = $this->averageUnitCost(
+                    $transferCost = $this->costOfIssue(
                         (int) $item->store_from,
                         $productId,
-                        Carbon::parse($item->arrival_date)->endOfDay(),
+                        $qty,
+                        Carbon::parse($item->arrival_date)->setTime(11, 59, 59),
+                        null,
+                        0.0,
+                        $method,
                         false,
                     );
+                    $unitCost = $transferCost / $qty;
                 }
                 $events[] = [
                     'kind' => $leaving ? 'out' : 'in',

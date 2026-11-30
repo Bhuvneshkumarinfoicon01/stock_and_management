@@ -61,7 +61,7 @@
         $row.find('.line-taxable-cb').prop('checked', defaults.taxable);
         $row.find('.line-taxable-val').val(defaults.taxable ? '1' : '0');
         $rate.val(defaults.taxable ? defaults.rate : 0);
-        $rate.prop('readonly', !defaults.taxable);
+        $rate.prop('readonly', !defaults.taxable || $rate.hasClass('line-tax-rate-locked'));
         return true;
     }
 
@@ -84,7 +84,7 @@
             // Old fallback when no defaults were stored on the row:
             const taxable = $row.find('.line-taxable-cb').is(':checked');
             $row.find('.line-taxable-val').val(taxable ? '1' : '0');
-            $rate.prop('readonly', !taxable);
+            $rate.prop('readonly', !taxable || $rate.hasClass('line-tax-rate-locked'));
         }
 
         syncInvoiceTaxColumnVisibility();

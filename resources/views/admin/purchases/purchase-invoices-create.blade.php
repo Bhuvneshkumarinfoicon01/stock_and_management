@@ -53,7 +53,7 @@
                         <select name="purchase_order_id" id="pinv_purchase_order_id" class="form-select">
                             <option value="">—</option>
                             @foreach($purchaseOrders as $po)
-                                <option value="{{ $po->id }}" @selected(old('purchase_order_id', $selectedPurchaseOrderId ?? $holdInvoice->purchase_order_id ?? null)==$po->id)>
+                                <option value="{{ $po->id }}" data-supplier-id="{{ $po->supplier_id }}" @selected(old('purchase_order_id', $selectedPurchaseOrderId ?? $holdInvoice->purchase_order_id ?? null)==$po->id)>
                                     {{ $po->po_number }} — ({{ $po->supplier->company_name ?? '' }})
                                 </option>
                             @endforeach
@@ -113,6 +113,31 @@ window.PerLineTaxConfig = {
 @include('admin.purchases.partials.purchase-invoice-print-scripts')
 <script>
 $(function () {
+    const $supplierSelect = $('#pinv_supplier_id');
+    const $purchaseOrderSelect = $('#pinv_purchase_order_id');
+
+    function filterPurchaseOrdersBySupplier() {
+        const supplierId = $supplierSelect.val();
+        let selectedOptionHidden = false;
+        $purchaseOrderSelect.find('option').each(function () {
+            const optionSupplierId = $(this).attr('data-supplier-id');
+            const visible = !this.value || !supplierId || !optionSupplierId || String(optionSupplierId) === String(supplierId);
+            this.hidden = !visible;
+            if (!visible && this.selected) {
+                selectedOptionHidden = true;
+            }
+        });
+        if (selectedOptionHidden) {
+            $purchaseOrderSelect.val('').trigger('change');
+        }
+    }
+
+    $supplierSelect.on(
+        'change.purchaseOrderFilter purchase-order-context.purchaseOrderFilter',
+        filterPurchaseOrdersBySupplier
+    );
+    filterPurchaseOrdersBySupplier();
+
     const holdInvoiceId = @json($holdInvoice->id ?? null);
     const cancelUrl = holdInvoiceId ? @json($holdInvoice ? route('admin.purchase-invoices.cancel', $holdInvoice->id) : null) : null;
     const onHoldListUrl = @json(route('admin.purchase-invoices-on-hold'));

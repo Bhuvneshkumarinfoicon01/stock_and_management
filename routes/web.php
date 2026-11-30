@@ -264,6 +264,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth']], 
     Route::get('purchase-returns', [PurchaseDocumentController::class, 'purchaseReturnsIndex'])->name('purchase-returns.index');
     Route::get('purchase-returns/create', [PurchaseDocumentController::class, 'purchaseReturnsCreate'])->name('purchase-returns.create');
     Route::post('purchase-returns', [PurchaseDocumentController::class, 'purchaseReturnsStore'])->name('purchase-returns.store');
+    Route::get('purchase-returns/stores', [PurchaseDocumentController::class, 'purchaseReturnStores'])->name('purchase-returns.stores');
+    Route::get('purchase-returns/invoices', [PurchaseDocumentController::class, 'purchaseReturnInvoices'])->name('purchase-returns.invoices');
+    Route::get('purchase-returns/{invoice}/items', [PurchaseDocumentController::class, 'purchaseReturnInvoiceItems'])->name('purchase-returns.invoice-items');
 
     Route::get('sale-returns', [SaleReturnController::class, 'index'])->name('sale-returns.index');
     Route::get('sale-returns/create', [SaleReturnController::class, 'create'])->name('sale-returns.create');

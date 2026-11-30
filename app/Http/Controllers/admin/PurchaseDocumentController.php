@@ -31,6 +31,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class PurchaseDocumentController extends Controller
@@ -493,12 +494,20 @@ class PurchaseDocumentController extends Controller
     }
 
     /** @return array<string, string>|null */
-    private function validateGrnPurchaseLinks(?int $purchaseOrderId, ?int $purchaseInvoiceId): ?array
+    private function validateGrnPurchaseLinks(
+        ?int $purchaseOrderId,
+        ?int $purchaseInvoiceId,
+        int $supplierId,
+        int $storeId,
+    ): ?array
     {
         if ($purchaseOrderId) {
             $po = PurchaseOrder::query()->find($purchaseOrderId);
             if (! $po) {
                 return ['purchase_order_id' => 'Selected purchase order was not found.'];
+            }
+            if ((int) $po->supplier_id !== $supplierId || (int) $po->store_id !== $storeId) {
+                return ['purchase_order_id' => 'The selected purchase order must match the selected supplier and store.'];
             }
 
             if (! $purchaseInvoiceId) {
@@ -508,6 +517,9 @@ class PurchaseDocumentController extends Controller
             $invoice = SupplierPurchaseInvoice::query()->find($purchaseInvoiceId);
             if (! $invoice || $invoice->invoice_status !== 'Confirmed') {
                 return ['supplier_purchase_invoice_id' => 'Select a confirmed purchase invoice for this purchase order.'];
+            }
+            if ((int) $invoice->supplier_id !== $supplierId || (int) $invoice->store_id !== $storeId) {
+                return ['supplier_purchase_invoice_id' => 'The selected purchase invoice must match the selected supplier and store.'];
             }
 
             if ((int) $invoice->purchase_order_id !== (int) $purchaseOrderId) {
@@ -529,12 +541,33 @@ class PurchaseDocumentController extends Controller
             if (! $invoice || $invoice->invoice_status !== 'Confirmed') {
                 return ['supplier_purchase_invoice_id' => 'Only confirmed purchase invoices can be used for goods receipt.'];
             }
+            if ((int) $invoice->supplier_id !== $supplierId || (int) $invoice->store_id !== $storeId) {
+                return ['supplier_purchase_invoice_id' => 'The selected purchase invoice must match the selected supplier and store.'];
+            }
             if ($invoice->isAssignedToConfirmedBatchPurchase()) {
                 return ['supplier_purchase_invoice_id' => 'This purchase invoice is part of a confirmed batch purchase and cannot be used for GRN.'];
             }
             if ($this->purchaseInvoiceAlreadyReceived((int) $purchaseInvoiceId)) {
                 return ['supplier_purchase_invoice_id' => 'This purchase invoice has already been received via a goods receipt note.'];
             }
+        }
+
+        return null;
+    }
+
+    /** @return array<string, string>|null */
+    private function validatePurchaseOrderHeader(?int $purchaseOrderId, int $supplierId, int $storeId): ?array
+    {
+        if (! $purchaseOrderId) {
+            return null;
+        }
+
+        $purchaseOrder = PurchaseOrder::query()->find($purchaseOrderId);
+        if (! $purchaseOrder) {
+            return ['purchase_order_id' => 'Selected purchase order was not found.'];
+        }
+        if ((int) $purchaseOrder->supplier_id !== $supplierId || (int) $purchaseOrder->store_id !== $storeId) {
+            return ['purchase_order_id' => 'The selected purchase order must match the selected supplier and store.'];
         }
 
         return null;
@@ -647,11 +680,89 @@ class PurchaseDocumentController extends Controller
     public function purchaseReturnsCreate(): View
     {
         $suppliers = Supplier::query()->where('status', 1)->orderBy('company_name')->get();
-        $stores = Store::query()->orderBy('name')->get();
-        $invoices = SupplierPurchaseInvoice::query()->orderByDesc('invoice_date')->limit(200)->get();
         $selectedStoreId = auth()->user()->selected_store_id ?? null;
 
-        return view('admin.purchases.purchase-returns-create', compact('suppliers', 'stores', 'invoices', 'selectedStoreId'));
+        return view('admin.purchases.purchase-returns-create', compact('suppliers', 'selectedStoreId'));
+    }
+
+    public function purchaseReturnStores(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'supplier_id' => 'required|integer|exists:suppliers,id',
+        ]);
+        $storeIds = StorePurchase::query()
+            ->where('supplier_id', $validated['supplier_id'])
+            ->where('status', 'completed')
+            ->whereNotNull('store_id')
+            ->distinct()
+            ->pluck('store_id')
+            ->merge(SupplierPurchaseInvoice::query()
+                ->where('supplier_id', $validated['supplier_id'])
+                ->where('invoice_status', 'Confirmed')
+                ->whereNotNull('store_id')
+                ->distinct()
+                ->pluck('store_id'))
+            ->unique()
+            ->values();
+
+        return response()->json(
+            Store::query()->whereIn('id', $storeIds)->orderBy('name')->get(['id', 'name'])
+        );
+    }
+
+    public function purchaseReturnInvoices(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'supplier_id' => 'required|integer|exists:suppliers,id',
+            'store_id' => 'required|integer|exists:stores,id',
+        ]);
+        $invoices = SupplierPurchaseInvoice::query()
+            ->where('supplier_id', $validated['supplier_id'])
+            ->where('store_id', $validated['store_id'])
+            ->where('invoice_status', 'Confirmed')
+            ->orderByDesc('invoice_date')
+            ->orderByDesc('id')
+            ->get();
+
+        return response()->json($invoices->map(fn (SupplierPurchaseInvoice $invoice) => [
+            'id' => $invoice->id,
+            'label' => $this->purchaseInvoiceLabel($invoice),
+        ])->values());
+    }
+
+    public function purchaseReturnInvoiceItems(Request $request, SupplierPurchaseInvoice $invoice): JsonResponse
+    {
+        $validated = $request->validate([
+            'supplier_id' => 'nullable|integer|exists:suppliers,id',
+            'store_id' => 'nullable|integer|exists:stores,id',
+        ]);
+
+        if (
+            $invoice->invoice_status !== 'Confirmed'
+            || (isset($validated['supplier_id']) && (int) $validated['supplier_id'] !== (int) $invoice->supplier_id)
+            || (isset($validated['store_id']) && (int) $validated['store_id'] !== (int) $invoice->store_id)
+        ) {
+            return response()->json(['message' => 'Select a confirmed invoice matching the selected supplier and store.'], 422);
+        }
+
+        $items = collect($this->purchaseReturnableInvoiceItems($invoice))
+            ->filter(fn (array $item) => $item['returnable'] && $item['max_qty'] > 0)
+            ->map(function (array $item) {
+                unset($item['returnable'], $item['invoice_qty']);
+
+                return $item;
+            })
+            ->values();
+
+        return response()->json([
+            'purchase_invoice' => [
+                'id' => $invoice->id,
+                'supplier_id' => $invoice->supplier_id,
+                'store_id' => $invoice->store_id,
+                'tax_exempt' => (bool) $invoice->tax_exempt,
+            ],
+            'items' => $items,
+        ]);
     }
 
     public function purchaseReturnsStore(Request $request): RedirectResponse
@@ -660,21 +771,49 @@ class PurchaseDocumentController extends Controller
             'supplier_id' => 'required|exists:suppliers,id',
             'store_id' => 'required|exists:stores,id',
             'supplier_purchase_invoice_id' => 'nullable|exists:supplier_purchase_invoices,id',
+            'supplier_purchase_invoice_item_id' => 'sometimes|array',
+            'supplier_purchase_invoice_item_id.*' => 'nullable|integer|exists:supplier_purchase_invoice_items,id',
             'return_date' => 'required|date',
             'tax_exempt' => 'nullable|boolean',
             'reason' => 'nullable|string|max:2000',
         ], $this->invoiceStyleLineValidationRules()));
 
-        $lines = $this->resolvePurchaseLines($request);
-        if (count($lines) === 0) {
-            return back()->withErrors(['lines' => 'Add at least one product.'])->withInput();
-        }
+        DB::transaction(function () use ($validated, $request) {
+            $invoice = null;
+            if (! empty($validated['supplier_purchase_invoice_id'])) {
+                $invoice = SupplierPurchaseInvoice::query()
+                    ->lockForUpdate()
+                    ->findOrFail($validated['supplier_purchase_invoice_id']);
 
-        // Old: $totalAmount = round(array_sum(array_column($lines, 'line_total')), 2);
-        [$subtotal, $taxAmount, $totalAmount] = $this->totalsFromPerLineTax($lines);
-        $taxExempt = $request->boolean('tax_exempt');
+                if (
+                    $invoice->invoice_status !== 'Confirmed'
+                    || (int) $invoice->supplier_id !== (int) $validated['supplier_id']
+                    || (int) $invoice->store_id !== (int) $validated['store_id']
+                ) {
+                    throw ValidationException::withMessages([
+                        'supplier_purchase_invoice_id' => 'Select a confirmed invoice matching the selected supplier and store.',
+                    ]);
+                }
 
-        DB::transaction(function () use ($validated, $lines, $subtotal, $taxAmount, $totalAmount, $taxExempt) {
+                $lines = $this->resolvePurchaseReturnInvoiceLines($request, $invoice);
+                $taxExempt = (bool) $invoice->tax_exempt;
+            } else {
+                if (! $this->supplierHasPurchaseAtStore((int) $validated['supplier_id'], (int) $validated['store_id'])) {
+                    throw ValidationException::withMessages([
+                        'store_id' => 'Select a store with a completed purchase from this supplier.',
+                    ]);
+                }
+
+                $lines = $this->resolvePurchaseLines($request);
+                $taxExempt = $request->boolean('tax_exempt');
+            }
+
+            if ($lines === []) {
+                throw ValidationException::withMessages(['lines' => 'Add at least one product.']);
+            }
+
+            [$subtotal, $taxAmount, $totalAmount] = $this->totalsFromPerLineTax($lines);
+
             $returnNumber = app(StoreSequentialNumberService::class)->issueNextForStore(
                 (int) $validated['store_id'],
                 'purchase_return_prefix',
@@ -722,6 +861,154 @@ class PurchaseDocumentController extends Controller
         });
 
         return redirect()->route('admin.purchase-returns.index')->with('success', 'Purchase return recorded.');
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function purchaseReturnableInvoiceItems(SupplierPurchaseInvoice $invoice): array
+    {
+        $invoice->loadMissing('items');
+        $invoiceItems = $invoice->items->sortBy('id')->values();
+        $items = $this->mapDocumentItemsForPicker(
+            $invoiceItems,
+            (int) $invoice->store_id,
+            'qty',
+            'unit_price',
+        );
+        foreach ($invoiceItems as $index => $invoiceItem) {
+            $items[$index]['invoice_item_id'] = (int) $invoiceItem->id;
+        }
+        $productIds = collect($items)->pluck('product_id')->filter()->unique()->values();
+        $stockQuantities = Stock::query()
+            ->where('store_id', $invoice->store_id)
+            ->whereIn('product_id', $productIds)
+            ->pluck('quantity', 'product_id');
+        $trackedReturnedQuantities = PurchaseReturnItem::query()
+            ->join('purchase_returns as pr', 'purchase_return_items.purchase_return_id', '=', 'pr.id')
+            ->where('pr.supplier_purchase_invoice_id', $invoice->id)
+            ->where('pr.status', 'completed')
+            ->whereNotNull('purchase_return_items.supplier_purchase_invoice_item_id')
+            ->selectRaw('purchase_return_items.supplier_purchase_invoice_item_id, SUM(purchase_return_items.qty) as returned_qty')
+            ->groupBy('purchase_return_items.supplier_purchase_invoice_item_id')
+            ->pluck('returned_qty', 'purchase_return_items.supplier_purchase_invoice_item_id');
+        $legacyReturnedQuantities = PurchaseReturnItem::query()
+            ->join('purchase_returns as pr', 'purchase_return_items.purchase_return_id', '=', 'pr.id')
+            ->where('pr.supplier_purchase_invoice_id', $invoice->id)
+            ->where('pr.status', 'completed')
+            ->whereNull('purchase_return_items.supplier_purchase_invoice_item_id')
+            ->selectRaw('purchase_return_items.product_id, SUM(purchase_return_items.qty) as returned_qty')
+            ->groupBy('purchase_return_items.product_id')
+            ->pluck('returned_qty', 'purchase_return_items.product_id');
+
+        $legacyQtyByProduct = $legacyReturnedQuantities->map(fn ($qty) => (int) $qty)->all();
+        $stockQtyByProduct = $stockQuantities->map(fn ($qty) => max(0, (int) $qty))->all();
+
+        foreach ($items as &$item) {
+            $invoiceItemId = (string) $item['invoice_item_id'];
+            $productId = (string) ($item['product_id'] ?? '');
+            $remainingInvoiceQty = max(
+                0,
+                (int) $item['qty'] - (int) ($trackedReturnedQuantities[$invoiceItemId] ?? 0),
+            );
+
+            if ($productId !== '') {
+                $legacyQty = max(0, (int) ($legacyQtyByProduct[$productId] ?? 0));
+                $legacyReduction = min($remainingInvoiceQty, $legacyQty);
+                $remainingInvoiceQty -= $legacyReduction;
+                $legacyQtyByProduct[$productId] = $legacyQty - $legacyReduction;
+            }
+
+            $availableStockQty = max(0, (int) ($stockQtyByProduct[$productId] ?? 0));
+            $maxQty = $productId === '' ? 0 : min($remainingInvoiceQty, $availableStockQty);
+            $item['qty'] = $maxQty;
+            $item['max_qty'] = $maxQty;
+            $item['returnable'] = $productId !== '' && $maxQty > 0;
+        }
+        unset($item);
+
+        return $items;
+    }
+
+    private function supplierHasPurchaseAtStore(int $supplierId, int $storeId): bool
+    {
+        return StorePurchase::query()
+            ->where('supplier_id', $supplierId)
+            ->where('store_id', $storeId)
+            ->where('status', 'completed')
+            ->exists()
+            || SupplierPurchaseInvoice::query()
+                ->where('supplier_id', $supplierId)
+                ->where('store_id', $storeId)
+                ->where('invoice_status', 'Confirmed')
+                ->exists();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function resolvePurchaseReturnInvoiceLines(Request $request, SupplierPurchaseInvoice $invoice): array
+    {
+        $productIds = $request->input('product_id', []);
+        $quantities = $request->input('qty', []);
+        $invoiceItemIds = $request->input('supplier_purchase_invoice_item_id', []);
+        if (
+            ! is_array($productIds)
+            || ! is_array($quantities)
+            || ! is_array($invoiceItemIds)
+            || $productIds === []
+            || count($productIds) !== count($quantities)
+            || count($productIds) !== count($invoiceItemIds)
+        ) {
+            throw ValidationException::withMessages(['lines' => 'Select invoice products and enter a return quantity for each.']);
+        }
+
+        $productIds = array_map('strval', $productIds);
+        $invoiceItemIds = array_map('strval', $invoiceItemIds);
+        if (in_array('', $invoiceItemIds, true) || count($invoiceItemIds) !== count(array_unique($invoiceItemIds))) {
+            throw ValidationException::withMessages(['supplier_purchase_invoice_item_id' => 'Each invoice line can only be returned once per purchase return.']);
+        }
+
+        $invoiceLines = collect($this->purchaseReturnableInvoiceItems($invoice))->keyBy('invoice_item_id');
+        $lines = [];
+        foreach ($invoiceItemIds as $index => $invoiceItemId) {
+            $productId = $productIds[$index];
+            $line = $invoiceLines->get($invoiceItemId);
+            if ($line && (string) $line['product_id'] !== $productId) {
+                $line = null;
+            }
+            if (! $line || ! $line['returnable']) {
+                throw ValidationException::withMessages([
+                    "product_id.{$index}" => 'This product is not eligible for return on the selected invoice.',
+                ]);
+            }
+
+            $qty = (int) $quantities[$index];
+            if ($qty < 1 || $qty > (int) $line['max_qty']) {
+                throw ValidationException::withMessages([
+                    "qty.{$index}" => "Return quantity must be between 1 and {$line['max_qty']} for {$line['product_name']}.",
+                ]);
+            }
+
+            $unitPrice = round((float) $line['unit_price'], 2);
+            $lineTotal = round($qty * $unitPrice, 2);
+            $isTaxable = ! (bool) $invoice->tax_exempt && (bool) $line['is_taxable'];
+            $taxRate = $isTaxable ? (float) $line['tax_rate'] : 0.0;
+
+            $lines[] = [
+                'supplier_purchase_invoice_item_id' => (int) $invoiceItemId,
+                'product_id' => $productId,
+                'product_name' => (string) $line['product_name'],
+                'qty' => $qty,
+                'unit_price' => $unitPrice,
+                'line_total' => $lineTotal,
+                'is_taxable' => $isTaxable,
+                'tax_rate' => $taxRate,
+                'tax_amount' => $isTaxable ? round($lineTotal * $taxRate / 100, 2) : 0.0,
+            ];
+        }
+
+        return $lines;
     }
 
     /* ---------- GRN ---------- */
@@ -798,6 +1085,8 @@ class PurchaseDocumentController extends Controller
         $linkError = $this->validateGrnPurchaseLinks(
             isset($validated['purchase_order_id']) ? (int) $validated['purchase_order_id'] : null,
             isset($validated['supplier_purchase_invoice_id']) ? (int) $validated['supplier_purchase_invoice_id'] : null,
+            (int) $validated['supplier_id'],
+            (int) $validated['store_id'],
         );
         if ($linkError) {
             return back()->withErrors($linkError)->withInput();
@@ -816,6 +1105,20 @@ class PurchaseDocumentController extends Controller
         $grn = null;
 
         DB::transaction(function () use ($request, $validated, $lines, $purchaseLines, $supplierName, $subtotal, $taxAmount, $grnTotal, $taxExempt, &$grn) {
+            $purchaseInvoiceId = (int) ($validated['supplier_purchase_invoice_id'] ?? 0);
+            if ($purchaseInvoiceId > 0) {
+                SupplierPurchaseInvoice::query()->lockForUpdate()->findOrFail($purchaseInvoiceId);
+                $linkError = $this->validateGrnPurchaseLinks(
+                    isset($validated['purchase_order_id']) ? (int) $validated['purchase_order_id'] : null,
+                    $purchaseInvoiceId,
+                    (int) $validated['supplier_id'],
+                    (int) $validated['store_id'],
+                );
+                if ($linkError) {
+                    throw ValidationException::withMessages($linkError);
+                }
+            }
+
             $grnNumber = app(StoreSequentialNumberService::class)->issueNextForStore(
                 (int) $validated['store_id'],
                 'grn_prefix',
@@ -1034,6 +1337,15 @@ class PurchaseDocumentController extends Controller
             'invoice_status' => 'nullable|in:Draft,Confirmed,Cancelled',
         ], $this->invoiceStyleLineValidationRules()));
 
+        $purchaseOrderError = $this->validatePurchaseOrderHeader(
+            isset($validated['purchase_order_id']) ? (int) $validated['purchase_order_id'] : null,
+            (int) $validated['supplier_id'],
+            (int) $validated['store_id'],
+        );
+        if ($purchaseOrderError) {
+            throw ValidationException::withMessages($purchaseOrderError);
+        }
+
         $onHold = ($validated['invoice_status'] ?? 'Confirmed') === 'Draft';
         $lines = $this->resolvePurchaseLines($request);
         if (count($lines) === 0) {
@@ -1060,8 +1372,9 @@ class PurchaseDocumentController extends Controller
         }
 
         $createdInvoice = null;
-        DB::transaction(function () use ($validated, $lines, $subtotal, $taxAmount, $total, $taxExempt, $onHold, $creditLimitBlocked, &$createdInvoice) {
-            $supplierInvoiceNumber = $this->normalizeSupplierInvoiceNumber($validated['supplier_invoice_number'] ?? null);
+        $supplierInvoiceNumber = $this->normalizeSupplierInvoiceNumber($validated['supplier_invoice_number'] ?? null);
+        DB::transaction(function () use ($validated, $lines, $subtotal, $taxAmount, $total, $taxExempt, $onHold, $creditLimitBlocked, $supplierInvoiceNumber, &$createdInvoice) {
+            $this->assertUniqueSupplierInvoiceNumber((int) $validated['supplier_id'], $supplierInvoiceNumber);
             $internalInvoiceNumber = null;
             if (! $onHold) {
                 $internalInvoiceNumber = $this->issueInternalPurchaseInvoiceNumber((int) $validated['store_id']);
@@ -1143,6 +1456,15 @@ class PurchaseDocumentController extends Controller
             'invoice_status' => 'nullable|in:Draft,Confirmed,Cancelled',
         ], $this->invoiceStyleLineValidationRules()));
 
+        $purchaseOrderError = $this->validatePurchaseOrderHeader(
+            isset($validated['purchase_order_id']) ? (int) $validated['purchase_order_id'] : null,
+            (int) $validated['supplier_id'],
+            (int) $validated['store_id'],
+        );
+        if ($purchaseOrderError) {
+            throw ValidationException::withMessages($purchaseOrderError);
+        }
+
         $onHold = ($validated['invoice_status'] ?? 'Confirmed') === 'Draft';
         $overrideCredit = $request->boolean('override_credit_limit')
             && app(CreditLimitService::class)->canOverrideCreditLimit();
@@ -1181,7 +1503,13 @@ class PurchaseDocumentController extends Controller
             // }
         }
 
-        DB::transaction(function () use ($inv, $validated, $lines, $subtotal, $taxAmount, $total, $taxExempt, $onHold, $creditLimitBlocked, $overrideCredit) {
+        $supplierInvoiceNumber = $this->normalizeSupplierInvoiceNumber($validated['supplier_invoice_number'] ?? null);
+        DB::transaction(function () use ($inv, $validated, $lines, $subtotal, $taxAmount, $total, $taxExempt, $onHold, $creditLimitBlocked, $overrideCredit, $supplierInvoiceNumber) {
+            $this->assertUniqueSupplierInvoiceNumber(
+                (int) $validated['supplier_id'],
+                $supplierInvoiceNumber,
+                (int) $inv->id,
+            );
             $inv->items()->delete();
             $inv->update([
                 'supplier_id' => $validated['supplier_id'],
@@ -1206,7 +1534,7 @@ class PurchaseDocumentController extends Controller
             if ($onHold) {
                 $inv->invoice_status = 'Draft';
                 $inv->internal_invoice_number = null;
-                $inv->invoice_number = $this->normalizeSupplierInvoiceNumber($validated['supplier_invoice_number'] ?? null);
+                $inv->invoice_number = $supplierInvoiceNumber;
                 app(DraftReferenceService::class)->assignForPurchaseInvoice($inv);
                 $inv->save();
 
@@ -1217,7 +1545,7 @@ class PurchaseDocumentController extends Controller
             $inv->credit_limit_blocked = false;
             $inv->draft_reference = null;
             $inv->internal_invoice_number = $this->issueInternalPurchaseInvoiceNumber((int) $validated['store_id']);
-            $inv->invoice_number = $this->normalizeSupplierInvoiceNumber($validated['supplier_invoice_number'] ?? null);
+            $inv->invoice_number = $supplierInvoiceNumber;
             $inv->save();
 
             $this->postPurchaseGl(
@@ -1299,24 +1627,35 @@ class PurchaseDocumentController extends Controller
         );
 
         DB::transaction(function () use ($inv, $supplierInvoiceNumber) {
-            $inv->internal_invoice_number = $this->issueInternalPurchaseInvoiceNumber((int) $inv->store_id);
-            $inv->invoice_number = $supplierInvoiceNumber;
-            $inv->invoice_status = 'Confirmed';
-            $inv->credit_limit_blocked = false;
-            $inv->draft_reference = null;
-            $inv->save();
+            $this->assertUniqueSupplierInvoiceNumber(
+                (int) $inv->supplier_id,
+                $supplierInvoiceNumber,
+                (int) $inv->id,
+            );
+            $lockedInvoice = SupplierPurchaseInvoice::query()->lockForUpdate()->findOrFail($inv->id);
+            if ($lockedInvoice->invoice_status !== 'Draft') {
+                throw ValidationException::withMessages(['resume' => 'Invoice is no longer on hold.']);
+            }
+
+            $lockedInvoice->internal_invoice_number = $this->issueInternalPurchaseInvoiceNumber((int) $lockedInvoice->store_id);
+            $lockedInvoice->invoice_number = $supplierInvoiceNumber;
+            $lockedInvoice->invoice_status = 'Confirmed';
+            $lockedInvoice->credit_limit_blocked = false;
+            $lockedInvoice->draft_reference = null;
+            $lockedInvoice->save();
 
             $this->postPurchaseGl(
                 'supplier_purchase_invoice',
-                (int) $inv->id,
-                $inv->invoice_date->format('Y-m-d'),
-                $inv->internal_invoice_number ?: ('PINV/' . $inv->id),
+                (int) $lockedInvoice->id,
+                $lockedInvoice->invoice_date->format('Y-m-d'),
+                $lockedInvoice->internal_invoice_number ?: ('PINV/' . $lockedInvoice->id),
                 'Supplier purchase invoice (resumed)',
-                (float) $inv->total,
-                $inv->store_id ? (int) $inv->store_id : null,
+                (float) $lockedInvoice->total,
+                $lockedInvoice->store_id ? (int) $lockedInvoice->store_id : null,
             );
         });
 
+        $inv->refresh();
         $this->syncPurchaseOrderStatus($inv->purchase_order_id);
 
         if ($request->expectsJson()) {
@@ -1365,6 +1704,36 @@ class PurchaseDocumentController extends Controller
         $trimmed = trim((string) ($value ?? ''));
 
         return $trimmed !== '' ? $trimmed : null;
+    }
+
+    private function assertUniqueSupplierInvoiceNumber(
+        int $supplierId,
+        ?string $invoiceNumber,
+        ?int $ignoreInvoiceId = null,
+    ): void {
+        if ($invoiceNumber === null) {
+            return;
+        }
+
+        Supplier::query()->lockForUpdate()->findOrFail($supplierId);
+
+        $query = SupplierPurchaseInvoice::query()
+            ->where('supplier_id', $supplierId)
+            ->whereRaw('LOWER(TRIM(invoice_number)) = ?', [strtolower($invoiceNumber)])
+            ->where(function ($query) {
+                $query->whereNull('invoice_status')
+                    ->orWhere('invoice_status', '!=', 'Cancelled');
+            });
+
+        if ($ignoreInvoiceId !== null) {
+            $query->where('id', '!=', $ignoreInvoiceId);
+        }
+
+        if ($query->exists()) {
+            throw ValidationException::withMessages([
+                'supplier_invoice_number' => 'This supplier invoice number is already recorded for this supplier.',
+            ]);
+        }
     }
 
     /** Point 15 — sequential internal purchase invoice number (always issued on confirm). */

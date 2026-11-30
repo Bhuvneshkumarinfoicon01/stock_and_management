@@ -101,6 +101,11 @@ class SaleReturnController extends Controller
                         'order_id' => 'Draft invoices and estimates cannot be returned.',
                     ]);
                 }
+                if (SaleReturn::query()->where('order_id', $order->id)->lockForUpdate()->exists()) {
+                    throw ValidationException::withMessages([
+                        'order_id' => 'A sale return has already been recorded for this sales invoice.',
+                    ]);
+                }
             }
 
             $quantities = [];
