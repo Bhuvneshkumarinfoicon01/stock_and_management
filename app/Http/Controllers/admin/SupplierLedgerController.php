@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\JournalLine;
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
 use App\Models\SupplierPurchaseInvoice;
@@ -50,7 +51,25 @@ class SupplierLedgerController extends Controller
                         'sort_key' => 'P-' . $p->id,
                     ]);
 
-                $transactions = $invoices->concat($payments)->sortBy(function ($row) {
+                $journalLines = JournalLine::query()
+                    ->with('journalEntry')
+                    ->where('supplier_id', $supplier->id)
+                    ->whereHas('journalEntry', fn ($query) => $query->where('status', 'posted'))
+                    ->whereHas('glAccount', function ($query) {
+                        $query->where('code', config('accounting.accounts.accounts_payable', '2000'))
+                            ->orWhere('name', 'like', 'Accounts Payable%');
+                    })
+                    ->get()
+                    ->map(fn ($line) => [
+                        'date' => $line->journalEntry->entry_date,
+                        'type' => 'Journal',
+                        'reference' => $line->journalEntry->reference ?: ('JE/' . $line->journalEntry->id),
+                        'debit' => (float) $line->credit,
+                        'credit' => (float) $line->debit,
+                        'sort_key' => 'J-' . $line->id,
+                    ]);
+
+                $transactions = $invoices->concat($payments)->concat($journalLines)->sortBy(function ($row) {
                     return $row['date']->format('Y-m-d') . $row['sort_key'];
                 })->values();
 

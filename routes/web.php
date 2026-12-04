@@ -6,6 +6,8 @@ use App\Http\Controllers\admin\CategoryController;
 use App\Http\Controllers\admin\ClerkDashboardController;
 use App\Http\Controllers\admin\CommunicationController;
 use App\Http\Controllers\admin\CustomerController;
+use App\Http\Controllers\admin\CustomerAgingReportController;
+use App\Http\Controllers\admin\CustomerStatementController;
 use App\Http\Controllers\admin\DailyOperationsController;
 use App\Http\Controllers\admin\DashboardController;
 use App\Http\Controllers\admin\GeneralLedgerController;
@@ -43,9 +45,11 @@ use App\Http\Controllers\admin\StockController;
 use App\Http\Controllers\admin\StockTransferController;
 use App\Http\Controllers\admin\StoreController;
 use App\Http\Controllers\admin\SupplierController;
+use App\Http\Controllers\admin\SupplierAgingReportController;
 use App\Http\Controllers\admin\SupplierDueReportController;
 use App\Http\Controllers\admin\SupplierLedgerController;
 use App\Http\Controllers\admin\SupplierPaymentController;
+use App\Http\Controllers\admin\SupplierStatementController;
 use App\Http\Controllers\admin\StoreManagerDashboardController;
 use App\Http\Controllers\admin\SuperAdminDashboardController;
 use App\Http\Controllers\admin\UnitController;
@@ -244,6 +248,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth']], 
     // Suppliers & purchases (payables / procurement)
     Route::resource('suppliers', SupplierController::class)->only(['index', 'create', 'store', 'edit', 'update']);
     Route::get('supplier-ledger', [SupplierLedgerController::class, 'index'])->name('supplier-ledger.index');
+    Route::get('supplier-statement', [SupplierStatementController::class, 'index'])->name('supplier-statement');
+    Route::get('supplier-aging-report', [SupplierAgingReportController::class, 'index'])->name('supplier-aging-report');
     Route::get('supplier-payments', [SupplierPaymentController::class, 'index'])->name('supplier-payments.index');
     Route::get('supplier-payments/create', [SupplierPaymentController::class, 'create'])->name('supplier-payments.create');
     Route::post('supplier-payments', [SupplierPaymentController::class, 'store'])->name('supplier-payments.store');
@@ -271,6 +277,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth']], 
     Route::get('sale-returns', [SaleReturnController::class, 'index'])->name('sale-returns.index');
     Route::get('sale-returns/create', [SaleReturnController::class, 'create'])->name('sale-returns.create');
     Route::post('sale-returns', [SaleReturnController::class, 'store'])->name('sale-returns.store');
+    Route::get('sale-returns/{order}/items', [SaleReturnController::class, 'returnableOrderItems'])->name('sale-returns.order-items');
 
     Route::get('goods-receipt-notes', [PurchaseDocumentController::class, 'grnIndex'])->name('goods-receipt-notes.index');
     Route::get('goods-receipt-notes/create', [PurchaseDocumentController::class, 'grnCreate'])->name('goods-receipt-notes.create');
@@ -396,6 +403,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth']], 
     Route::delete('/delete-staff', [StoreController::class, 'deleteEmployee'])->name('delete-staff');
 
     Route::get('customer', [CustomerController::class, 'index'])->name('customer');
+    Route::get('customer-statement', [CustomerStatementController::class, 'index'])->name('customer-statement');
+    Route::get('customer-aging-report', [CustomerAgingReportController::class, 'index'])->name('customer-aging-report');
     Route::get('customer/{customer}/orders', [CustomerController::class, 'customerOrders'])->name('customer-orders');
     Route::get('customer/{customer}/orders/data', [CustomerController::class, 'customerOrdersData'])->name('customer-orders.data');
     Route::post('customer/{customer}/orders/{order}/payments', [CustomerController::class, 'storeOrderPayment'])->name('customer-order-payment.store');

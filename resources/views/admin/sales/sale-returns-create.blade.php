@@ -83,18 +83,6 @@ window.PerLineTaxConfig = {
     totalSelector: '#sale_return_total',
 };
 
-$(function () {
-    $('#sale_return_order_id').on('change', function () {
-        const $option = $(this).find(':selected');
-        if ($option.val()) {
-            $('#sale_return_customer_id').val(String($option.data('customer')));
-            if ($option.data('store')) {
-                $('#sale_return_store_id').val(String($option.data('store'))).trigger('change');
-            }
-        }
-    });
-    $('#sale_return_order_id').trigger('change');
-});
 </script>
 @include('admin.partials.invoice-per-line-tax-scripts')
 @include('admin.purchases.partials.product-lines-picker-scripts', [
@@ -105,5 +93,17 @@ $(function () {
     'emptyMessage' => 'Add at least one product before saving.',
     'perLineTax' => true,
     'priceDataField' => 'price',
+    'externallyManagedProducts' => true,
+    'externallyManagedSources' => true,
+    'maxQtyDataField' => 'max-qty',
+    'allowDuplicateProducts' => true,
+    'sourceItemIdFieldName' => 'order_item_id[]',
+])
+@include('admin.sales.partials.sale-return-source-scripts', [
+    'orderSelectId' => 'sale_return_order_id',
+    'customerSelectId' => 'sale_return_customer_id',
+    'storeSelectId' => 'sale_return_store_id',
+    'pickerPrefix' => 'sale_return',
+    'formId' => 'sale-return-form',
 ])
 @endsection

@@ -50,6 +50,14 @@
                             <a href="{{ route('admin.customer') }}"><i data-feather="user"></i><span>Customer
                                     Interaction</span></a>
                         </li>
+                        <li>
+                            <a href="{{ route('admin.customer-statement') }}"><i data-feather="file-text"></i><span>Customer
+                                    Statement</span></a>
+                        </li>
+                        <li>
+                            <a href="{{ route('admin.customer-aging-report') }}"><i data-feather="bar-chart-2"></i><span>Customer
+                                    Aging Report</span></a>
+                        </li>
                     </ul>
                 </li>
                 <li class="submenu-open">

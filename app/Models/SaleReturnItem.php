@@ -9,6 +9,7 @@ class SaleReturnItem extends Model
 {
     protected $fillable = [
         'sale_return_id',
+        'order_item_id',
         'product_id',
         'product_name',
         'qty',
@@ -36,5 +37,10 @@ class SaleReturnItem extends Model
     public function saleReturn(): BelongsTo
     {
         return $this->belongsTo(SaleReturn::class);
+    }
+
+    public function orderItem(): BelongsTo
+    {
+        return $this->belongsTo(OrderItem::class);
     }
 }

@@ -68,6 +68,7 @@
 							'admin.supplier-purchase-invoices.*',
 							'admin.purchase-invoices-on-hold',
 							'admin.purchase-invoices.resume',
+							'admin.supplier-aging-report',
 							'admin.batch-purchases.*',
 							'admin.batch-purchases-on-hold'
 						);
@@ -165,6 +166,7 @@
 							'admin.supplier-purchase-invoices.*',
 							'admin.purchase-invoices-on-hold',
 							'admin.purchase-invoices.resume',
+							'admin.supplier-aging-report',
 							'admin.batch-purchases.*',
 							'admin.batch-purchases-on-hold'
 						);
@@ -193,6 +195,8 @@
 							<li><a href="{{ route('admin.purchase-returns.index') }}" class="{{ $sb('admin.purchase-returns.*') }}"><i data-feather="box"></i>Purchase Return</a></li>
 							<li><a href="{{ route('admin.goods-receipt-notes.index') }}" class="{{ $sb('admin.goods-receipt-notes.*') }}"><i data-feather="box"></i>GRN/Add Stock</a></li>
 							<li><a href="{{ route('admin.supplier-purchase-invoices.index') }}" class="{{ $sb('admin.supplier-purchase-invoices.*') }}"><i data-feather="box"></i>Purchase Invoice</a></li>
+							<li><a href="{{ route('admin.supplier-statement') }}" class="{{ $sb('admin.supplier-statement') }}"><i data-feather="file-text"></i>Supplier Statement</a></li>
+							<li><a href="{{ route('admin.supplier-aging-report') }}" class="{{ $sb('admin.supplier-aging-report') }}"><i data-feather="bar-chart-2"></i>Supplier Aging Report</a></li>
 							<li><a href="{{ route('admin.purchase-invoices-on-hold') }}" class="{{ $sb('admin.purchase-invoices-on-hold', 'admin.purchase-invoices.resume') }}"><i data-feather="box"></i>Invoices On Hold</a></li>
 							<li><a href="{{ route('admin.batch-purchases.index') }}" class="{{ $sb('admin.batch-purchases.*', 'admin.batch-purchases-on-hold') }}"><i data-feather="box"></i>Batch Purchasing</a></li>
 						{{--</ul>
@@ -226,6 +230,8 @@
 							'admin.customer-ledger.*',
 							'admin.get-orderItems'
 						);
+						$isCustomerStatementSection = request()->routeIs('admin.customer-statement');
+						$isCustomerAgingSection = request()->routeIs('admin.customer-aging-report');
 						$isCreditInvoiceSection = request()->routeIs(
 							'admin.credit-invoices.all',
 							'admin.credit-invoices.paid',
@@ -258,6 +264,8 @@
 					@endphp
 					<ul>
 						<li><a href="{{ route('admin.customer') }}" class="{{ $isCustomerSection ? 'active' : '' }}"><i data-feather="box"></i><span>All Customers</span></a></li>
+						<li><a href="{{ route('admin.customer-statement') }}" class="{{ $isCustomerStatementSection ? 'active' : '' }}"><i data-feather="file-text"></i><span>Customer Statement</span></a></li>
+						<li><a href="{{ route('admin.customer-aging-report') }}" class="{{ $isCustomerAgingSection ? 'active' : '' }}"><i data-feather="bar-chart-2"></i><span>Customer Aging Report</span></a></li>
 						{{--
 						<li class="submenu">
 							<a href="javascript:void(0);" class="subdrop {{ $isCreditInvoiceSection ? 'active' : '' }}">

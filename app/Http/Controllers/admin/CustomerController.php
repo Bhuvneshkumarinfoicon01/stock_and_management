@@ -12,6 +12,7 @@ use App\Models\Customer;
 use App\Models\CustomerLedgerEntry;
 use App\Models\CustomerPayment;
 use App\Models\InvoiceOption;
+use App\Models\JournalLine;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PaymentTerm;
@@ -470,13 +471,51 @@ class CustomerController extends Controller
         $entries = CustomerLedgerEntry::where('customer_id', $customer->id)
             ->orderBy('entry_date')
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->map(fn (CustomerLedgerEntry $entry) => $entry->toArray());
+
+        $journalLines = JournalLine::query()
+            ->with('journalEntry')
+            ->where('customer_id', $customer->id)
+            ->whereHas('journalEntry', fn ($query) => $query->where('status', 'posted'))
+            ->whereHas('glAccount', function ($query) {
+                $query->where('code', config('accounting.accounts.accounts_receivable', '1100'))
+                    ->orWhere('name', 'like', 'Accounts Receivable%');
+            })
+            ->get()
+            ->map(fn (JournalLine $line) => [
+                'id' => 'journal-' . $line->id,
+                'customer_id' => $line->customer_id,
+                'order_id' => null,
+                'payment_id' => null,
+                'entry_type' => 'journal',
+                'entry_date' => $line->journalEntry->entry_date,
+                'description' => $line->line_description
+                    ?: ($line->journalEntry->description ?: ($line->journalEntry->reference ?: 'Journal entry')),
+                'debit' => (float) $line->debit,
+                'credit' => (float) $line->credit,
+                'meta' => ['reference' => $line->journalEntry->reference],
+                'sort_id' => $line->id,
+            ]);
+
+        $entries = $entries->concat($journalLines)
+            ->sortBy(fn (array $entry) => Carbon::parse($entry['entry_date'])->format('Y-m-d') . '-' . sprintf('%020d', $entry['sort_id'] ?? $entry['id']))
+            ->values();
+        $balance = 0.0;
+        $entries = $entries->map(function (array $entry) use (&$balance) {
+            $balance += (float) ($entry['debit'] ?? 0) - (float) ($entry['credit'] ?? 0);
+            $entry['balance_after'] = round($balance, 2);
+            unset($entry['sort_id']);
+
+            return $entry;
+        });
 
         return response()->json([
             'success' => true,
             'entries' => $entries,
             'summary' => [
-                'outstanding' => (float) Order::where('customer_id', $customer->id)->sum('due_amount'),
+                'outstanding' => (float) Order::where('customer_id', $customer->id)->sum('due_amount')
+                    + $journalLines->sum(fn (array $line) => $line['debit'] - $line['credit']),
                 'invoiced_total' => (float) Order::where('customer_id', $customer->id)->sum('total_price'),
                 'paid_total' => (float) Order::where('customer_id', $customer->id)->sum('paid_amount'),
             ],
