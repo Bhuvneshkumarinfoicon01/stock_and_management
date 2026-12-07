@@ -37,11 +37,8 @@
                         ></i
                     ></a>
                 </li> -->
-                <li>
-                    <a href="javascript:void(0);" data-bs-toggle="tooltip" data-bs-placement="top" title="Print"
-                        id="print-sales-trend">
-                        <i data-feather="printer" class="feather-printer"></i>
-                    </a>
+                <li class="no-print">
+                    @include('admin.partials.report-print-button')
                 </li>
                 <li>
                     <a data-bs-toggle="tooltip" data-bs-placement="top" title="Refresh" id="refresh-page"><i
@@ -78,7 +75,7 @@
                                 </select>
                             </div>
                         </div>
-                        <div class="card" id="filter_inputs">
+                        <div class="card no-print" id="filter_inputs">
                             <div class="card-body pb-0">
                                 <div class="row">
                                     <div class="col-lg-2">

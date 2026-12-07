@@ -82,14 +82,12 @@ Dashbaord
 
 
 
-				<li>
-					<a data-bs-toggle="tooltip" data-bs-placement="top" title="Excel"
-						href="{{route('admin.stocks-export')}}"><img src="{{asset('admin/assets/img/icons/excel.svg')}}"
-							alt="img"></a>
-				</li>
 				<!-- <li>
 						<a data-bs-toggle="tooltip" data-bs-placement="top" title="Print"><i data-feather="printer" class="feather-rotate-ccw"></i></a>
 					</li>-->
+				<li class="no-print">
+					@include('admin.partials.report-print-button')
+				</li>
 				<li>
 					<a data-bs-toggle="tooltip" data-bs-placement="top" title="Refresh" id="refresh-page"><i
 							data-feather="rotate-ccw" class="feather-rotate-ccw"></i></a>
@@ -142,7 +140,7 @@ Dashbaord
 					</div>
 				</div>
 				<!-- /Filter -->
-				<div class="card mb-0" id="filter_inputs">
+				<div class="card mb-0 no-print" id="filter_inputs">
 					<div class="card-body pb-0">
 						<div class="row">
 							<div class="col-lg-12 col-sm-12">
@@ -209,7 +207,7 @@ Dashbaord
 								<th>Unit</th>
 								<th>QOH</th>
 								@if($user && in_array($user->role_id,[1,2,3,5]))
-								<th class="no-sort">Action</th>
+								<th class="no-sort print-hide-column">Action</th>
 								@endif
 							</tr>
 						</thead>
@@ -256,7 +254,7 @@ Dashbaord
 			},
 			{ data: 'unit', name: 'unit' },
 			{ data: 'quantity', name: 'quantity' },
-			{ data: 'actions', name: 'actions', orderable: false, searchable: false },
+			{ data: 'actions', name: 'actions', orderable: false, searchable: false, className: 'print-hide-column' },
 		];
 
 		const paginationManager = DatatablePagination.attach({

@@ -30,16 +30,8 @@
                 </div>
             </div>
             <ul class="table-top-head">
-                <li>
-                    <a data-bs-toggle="tooltip" data-bs-placement="top" title="Excel" href="#" id="export-profit-loss">
-                        {{--<img src="https://dreamspos.dreamstechnologies.com/html/template/assets/img/icons/excel.svg" alt="img"/>--}}
-                        <img src="{{asset('storage/icons/excel01.png')}}" alt="img" width="20" height="20" />
-                    </a>
-                </li>
-                <li>
-                    <a data-bs-toggle="tooltip" data-bs-placement="top" title="Print" href="#" id="print-profit-loss">
-                        <i data-feather="printer" class="feather-rotate-ccw"></i>
-                    </a>
+                <li class="no-print">
+                    @include('admin.partials.report-print-button')
                 </li>
                 <li>
                     <a data-bs-toggle="tooltip" data-bs-placement="top" title="Refresh" id="refresh-page">

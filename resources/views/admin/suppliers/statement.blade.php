@@ -11,7 +11,7 @@
                 <h6>Account activity and aged payables for a selected supplier and period.</h6>
             </div>
             @if($statement)
-                <button type="button" class="btn btn-outline-primary no-print" onclick="window.print()">Print statement</button>
+                @include('admin.partials.report-print-button')
             @endif
         </div>
 
@@ -140,7 +140,13 @@
     @media print {
         .statement-filter,
         .no-print,
-        .page-header {
+        .page-header,
+        .header,
+        #sidebar,
+        #collapsed-sidebar,
+        #global-loader,
+        .footer,
+        .sidebar-overlay {
             display: none !important;
         }
 
@@ -159,6 +165,10 @@
         .statement-transactions,
         .statement-aging {
             font-size: 10pt;
+        }
+
+        .table-responsive {
+            overflow: visible !important;
         }
     }
 </style>

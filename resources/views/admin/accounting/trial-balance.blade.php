@@ -10,11 +10,14 @@
                     <h4>Trial balance</h4>
                     <h6>Posted debits and credits by account for the period. Totals must agree for a balanced set of books.</h6>
                 </div>
-                <a href="{{ route('admin.account-module') }}" class="btn btn-outline-secondary">Account module</a>
+                <div class="d-flex gap-2">
+                    @include('admin.partials.report-print-button')
+                    <a href="{{ route('admin.account-module') }}" class="btn btn-outline-secondary no-print">Account module</a>
+                </div>
             </div>
         </div>
 
-        <div class="card mb-3">
+        <div class="card mb-3 no-print">
             <div class="card-body">
                 <form method="get" action="{{ route('admin.accounting.trial-balance') }}" class="row g-3 align-items-end">
                     <div class="col-md-2">

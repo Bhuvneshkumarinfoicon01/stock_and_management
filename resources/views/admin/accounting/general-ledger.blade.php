@@ -10,11 +10,14 @@
                     <h4>General ledger</h4>
                     <h6>Posted journal lines for one account, with running balance (debit-normal vs credit-normal).</h6>
                 </div>
-                <a href="{{ route('admin.account-module') }}" class="btn btn-outline-secondary">Account module</a>
+                <div class="d-flex gap-2">
+                    @include('admin.partials.report-print-button')
+                    <a href="{{ route('admin.account-module') }}" class="btn btn-outline-secondary no-print">Account module</a>
+                </div>
             </div>
         </div>
 
-        <div class="card mb-3">
+        <div class="card mb-3 no-print">
             <div class="card-body">
                 <form method="get" action="{{ route('admin.accounting.general-ledger') }}" class="row g-3 align-items-end">
                     <div class="col-md-4">

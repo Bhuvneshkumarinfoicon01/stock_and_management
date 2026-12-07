@@ -40,6 +40,7 @@
 	<!-- Sweetalert 2 -->
 	<script src="{{asset('admin/assets/js/sweetalert2.all.min.js')}}"></script>
 	<script src="{{asset('admin/assets/js/sweetalerts.min.js')}}"></script>
+	<script src="{{asset('admin/assets/js/report-export.js')}}"></script>
 
 	<!-- Custom JS -->
 	<script src="{{asset('admin/assets/js/script.js')}}"></script>

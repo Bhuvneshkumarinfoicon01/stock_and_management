@@ -126,6 +126,46 @@ class InvoiceController extends Controller
         };
     }
 
+    private function applySalesInvoiceDateRange($query, Request $request): void
+    {
+        $dateRules = [
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d'],
+        ];
+        if ($request->filled('date_from')) {
+            $dateRules['date_to'][] = 'after_or_equal:date_from';
+        }
+        $request->validate($dateRules);
+
+        $ordersTable = $query->getModel()->getTable();
+
+        if ($request->filled('date_from')) {
+            $query->whereDate("{$ordersTable}.created_at", '>=', $request->input('date_from'));
+        }
+
+        if ($request->filled('date_to')) {
+            $query->whereDate("{$ordersTable}.created_at", '<=', $request->input('date_to'));
+        }
+    }
+
+    private function applySalesInvoiceSearch($query, Request $request): void
+    {
+        $search = strtolower(trim((string) $request->input('search.value', '')));
+        if ($search === '') {
+            return;
+        }
+
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%';
+        $query->where(function ($q) use ($like) {
+            $q->whereRaw('LOWER(orders.id) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(orders.customer_name) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(orders.invoice_number) LIKE ?', [$like])
+                ->orWhereHas('store', function ($storeQuery) use ($like) {
+                    $storeQuery->whereRaw('LOWER(name) LIKE ?', [$like]);
+                });
+        });
+    }
+
     private function salesInvoiceActionHtml($row, string $scope): string
     {
         $viewUrl = route('admin.sales-invoices.show', $row->id);
@@ -174,6 +214,19 @@ class InvoiceController extends Controller
             ->with(['store'])
             ->where("{$ordersTable}.type", 'offline');
         $this->applySalesInvoiceScope($query, $scope);
+        $this->applySalesInvoiceDateRange($query, $request);
+
+        $totalsQuery = clone $query;
+        $this->applySalesInvoiceSearch($totalsQuery, $request);
+        $totals = $totalsQuery
+            ->reorder()
+            ->select([])
+            ->selectRaw(
+                "COALESCE(SUM({$ordersTable}.total_price), 0) as total, " .
+                "COALESCE(SUM({$ordersTable}.paid_amount), 0) as paid, " .
+                "COALESCE(SUM({$ordersTable}.due_amount), 0) as due"
+            )
+            ->first();
 
         // Old default sort forced orders.id DESC before user sort, so clicking Store Name only
         // re-sorted within the same id order and appeared to do nothing.
@@ -184,20 +237,7 @@ class InvoiceController extends Controller
         $datatable = datatables()
             ->eloquent($query)
             ->filter(function ($query) use ($request) {
-                $search = strtolower(trim((string) $request->input('search.value', '')));
-                if ($search === '') {
-                    return;
-                }
-
-                $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%';
-                $query->where(function ($q) use ($like) {
-                    $q->whereRaw('LOWER(orders.id) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(orders.customer_name) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(orders.invoice_number) LIKE ?', [$like])
-                        ->orWhereHas('store', function ($storeQuery) use ($like) {
-                            $storeQuery->whereRaw('LOWER(name) LIKE ?', [$like]);
-                        });
-                });
+                $this->applySalesInvoiceSearch($query, $request);
             }, false)
             ->addColumn('invoice_no', fn ($row) => $row->invoice_number ?: ('INV/' . $row->id))
             ->addColumn('invoice_type_label', fn ($row) => e($invoiceTypeMap[(int) $row->invoice_type] ?? '-'))
@@ -227,6 +267,12 @@ class InvoiceController extends Controller
             })
             ->addColumn('action', fn ($row) => $this->salesInvoiceActionHtml($row, $scope))
             ->rawColumns(['status', 'overdue', 'action']);
+
+        $datatable->with('totals', [
+            'total' => (float) ($totals->total ?? 0),
+            'paid' => (float) ($totals->paid ?? 0),
+            'due' => (float) ($totals->due ?? 0),
+        ]);
 
         // Default sort is set client-side (invoice id DESC). orderColumn keeps joins unambiguous.
         $datatable->orderColumn('id', "{$ordersTable}.id $1");

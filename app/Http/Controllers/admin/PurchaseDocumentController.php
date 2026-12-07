@@ -1186,16 +1186,46 @@ class PurchaseDocumentController extends Controller
 
     public function purchaseInvoicesIndex(Request $request): View
     {
+        $dateRules = [
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d'],
+        ];
+        if ($request->filled('date_from')) {
+            $dateRules['date_to'][] = 'after_or_equal:date_from';
+        }
+        $request->validate($dateRules);
+
         $perPage = $this->resolvePerPage($request);
-        $invoices = SupplierPurchaseInvoice::query()
+        $query = SupplierPurchaseInvoice::query()
             ->with('supplier')
-            ->where('invoice_status', 'Confirmed')
+            ->where('invoice_status', 'Confirmed');
+
+        if ($request->filled('date_from')) {
+            $query->whereDate('invoice_date', '>=', $request->input('date_from'));
+        }
+        if ($request->filled('date_to')) {
+            $query->whereDate('invoice_date', '<=', $request->input('date_to'));
+        }
+
+        $totals = (clone $query)->toBase()
+            ->selectRaw(
+                'COALESCE(SUM(total), 0) as total, COALESCE(SUM(due_amount), 0) as due'
+            )
+            ->first();
+
+        $invoices = $query
             ->orderByDesc('id')
             ->paginate($perPage)
             ->withQueryString();
 
         return view('admin.purchases.purchase-invoices-index', [
             'invoices' => $invoices,
+            'dateFrom' => $request->input('date_from'),
+            'dateTo' => $request->input('date_to'),
+            'totals' => [
+                'total' => (float) ($totals->total ?? 0),
+                'due' => (float) ($totals->due ?? 0),
+            ],
             'datatableConfig' => app(DatatablePaginationService::class)->config('supplier-purchase-invoices'),
         ]);
     }

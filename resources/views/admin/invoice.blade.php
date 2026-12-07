@@ -24,10 +24,8 @@
                             alt="img"
                     /></a>
                 </li> -->
-                <li>
-                    <a data-bs-toggle="tooltip" data-bs-placement="top" title="Excel"
-                        href="{{ route('admin.invoices.export', request()->all()) }}"><img
-                            src="{{asset('admin/assets/img/icons/excel.svg')}}" alt="img" /></a>
+                <li class="no-print">
+                    @include('admin.partials.report-print-button')
                 </li>
                 <!-- <li>
                     <a
@@ -189,7 +187,7 @@
                                 <th>Overdue</th>
                                 <th>Status</th>
                                 @if($user->role_id != 5)
-                                <th class="no-sort">
+                                <th class="no-sort no-print">
                                     Action
                                 </th>
                                 @endif
@@ -1157,7 +1155,7 @@
     ];
 
     if (userRoleId !== 5) {
-        columns.push({ data: 'actions', name: 'actions', orderable: false, searchable: false });
+        columns.push({ data: 'actions', name: 'actions', orderable: false, searchable: false, className: 'no-print' });
     }
 
     let paginationManager = DatatablePagination.attach({

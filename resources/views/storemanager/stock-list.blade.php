@@ -84,10 +84,8 @@ Dashbaord
 
 
 
-                <li>
-                    <a data-bs-toggle="tooltip" data-bs-placement="top" title="Excel"
-                        href="{{route('admin.stocks-export')}}"><img src="{{asset('admin/assets/img/icons/excel.svg')}}"
-                            alt="img"></a>
+                <li class="no-print">
+                    @include('admin.partials.report-print-button')
                 </li>
                 <!-- <li>
 						<a data-bs-toggle="tooltip" data-bs-placement="top" title="Print"><i data-feather="printer" class="feather-rotate-ccw"></i></a>

@@ -58,6 +58,12 @@ Inventory Valuation
                 </div>
             </div>
             <ul class="table-top-head">
+                <li class="no-print">
+                    @include('admin.partials.report-print-button', [
+                        'toolbarId' => 'inventory-valuation-export-toolbar',
+                        'toolbarClass' => 'd-none',
+                    ])
+                </li>
                 <li>
                     <a data-bs-toggle="tooltip" data-bs-placement="top" title="Refresh" id="refresh-valuation">
                         <i data-feather="rotate-ccw" class="feather-rotate-ccw"></i>
@@ -66,7 +72,7 @@ Inventory Valuation
             </ul>
         </div>
 
-        <div class="card table-list-card mb-3">
+        <div class="card table-list-card mb-3 no-print">
             <div class="card-body">
                 <div class="row align-items-end g-3">
                     <div class="col-md-3 col-lg-2">
@@ -296,6 +302,7 @@ Inventory Valuation
                     },
                     drawCallback: function () {
                         feather.replace();
+                        $('#inventory-valuation-export-toolbar').removeClass('d-none');
                     },
                     initComplete: function () {
                         const searchWrapper = $('#inventory-valuation-table_filter');

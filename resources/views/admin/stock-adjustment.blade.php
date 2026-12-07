@@ -11,6 +11,9 @@
                 </div>
             </div>
             <ul class="table-top-head">
+                <li class="no-print">
+                    @include('admin.partials.report-print-button')
+                </li>
                 <!-- <li>
                     <a
                         data-bs-toggle="tooltip"
@@ -19,11 +22,6 @@
                         ><img src="assets/img/icons/pdf.svg" alt="img"
                     /></a>
                 </li> -->
-                <li>
-                    <a data-bs-toggle="tooltip" data-bs-placement="top" title="Excel"
-                        href="{{route('admin.stock-adjustments.export')}}"><img src="assets/img/icons/excel.svg"
-                            alt="img" /></a>
-                </li>
                 <!-- <li>
                     <a
                         data-bs-toggle="tooltip"
@@ -82,7 +80,7 @@
                 $user=auth()->user();
                 @endphp
                 @if($user && in_array($user->role_id,[1,2]))
-                <div class="card mb-0" id="filter_inputs">
+                <div class="card mb-0 no-print" id="filter_inputs">
                     <div class="card-body pb-0">
                         <div class="row">
                             <div class="col-lg-12 col-sm-12">
@@ -134,7 +132,7 @@
                                 <th>Unit Cost</th>
                                 <th>Adjust Reason</th>
                                 <th>Adjust Date</th>
-                                <th class="no-sort">Action</th>
+                                <th class="no-sort print-hide-column">Action</th>
                             </tr>
                         </thead>
                     </table>
@@ -614,7 +612,7 @@
                 { data: 'unit_cost', name: 'unit_cost' },
                 { data: 'reason', name: 'reason' },
                 { data: 'adjust_date', name: 'stock_adjustments.adjust_date', orderable: false },
-                { data: 'actions', name: 'actions', orderable: false, searchable: false },
+                { data: 'actions', name: 'actions', orderable: false, searchable: false, className: 'print-hide-column' },
             ],
             pageLength: 10,
             drawCallback: function () {

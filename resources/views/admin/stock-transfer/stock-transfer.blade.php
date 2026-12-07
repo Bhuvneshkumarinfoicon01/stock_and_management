@@ -11,12 +11,8 @@
                 </div>
             </div>
             <ul class="table-top-head">
-
-                <li>
-                    <a data-bs-toggle="tooltip" data-bs-placement="top" title="Excel"
-                        href="{{route('admin.stock-transfers.export')}}"><img
-                            src="https://dreamspos.dreamstechnologies.com/html/template/assets/img/icons/excel.svg"
-                            alt="img" /></a>
+                <li class="no-print">
+                    @include('admin.partials.report-print-button')
                 </li>
                 <li>
                     <a data-bs-toggle="tooltip" data-bs-placement="top" title="Refresh" id="refresh-page"><i
@@ -66,7 +62,7 @@
                     </div>
                 </div>
                 <!-- /Filter -->
-                <div class="card" id="filter_inputs">
+                <div class="card no-print" id="filter_inputs">
                     <div class="card-body pb-0">
                         <div class="row">
                             <div class="col-lg-3 col-sm-6 col-12">
@@ -142,7 +138,7 @@
                                 <th>Quantity Transferred</th>
                                 <th>Ref Number</th>
                                 <th>Created Date</th>
-                                <th class="no-sort">Action</th>
+                                <th class="no-sort print-hide-column">Action</th>
                             </tr>
                         </thead>
                     </table>
@@ -539,7 +535,7 @@
                 { data: 'qty_transfered', name: 'qty' },
                 { data: 'reference_no', name: 'reference_no' },
                 { data: 'created_date', name: 'created_date' },
-                { data: 'actions', name: 'actions', orderable: false, searchable: false },
+                { data: 'actions', name: 'actions', orderable: false, searchable: false, className: 'print-hide-column' },
             ],
             pageLength: 10,
             drawCallback: function () {

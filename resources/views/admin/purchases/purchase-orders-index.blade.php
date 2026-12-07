@@ -5,13 +5,16 @@
     <div class="content">
         <div class="page-header d-flex justify-content-between flex-wrap">
             <div class="page-title"><h4>Purchase orders</h4></div>
-            <a href="{{ route('admin.purchase-orders.create') }}" class="btn btn-primary">Purchase order</a>
+            <div class="d-flex gap-2">
+                @include('admin.partials.report-print-button')
+                <a href="{{ route('admin.purchase-orders.create') }}" class="btn btn-primary no-print">Purchase order</a>
+            </div>
         </div>
         @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
         <div class="card"><div class="card-body table-responsive">
             @include('admin.purchases.partials.list-pagination', ['paginator' => $orders, 'showLinks' => false, 'showSummary' => false, 'containerClass' => 'mb-3'])
-            <table class="table table-striped">
-                <thead><tr><th>PO #</th><th>Date</th><th>Supplier</th><th>Total</th><th>Invoices</th><th>Status</th><th>Actions</th></tr></thead>
+            <table class="table table-striped purchase-orders-table">
+                <thead><tr><th>PO #</th><th>Date</th><th>Supplier</th><th>Total</th><th>Invoices</th><th>Status</th><th class="print-hide-column">Actions</th></tr></thead>
                 <tbody>
                     @forelse($orders as $o)
                         @php
@@ -35,7 +38,7 @@
                                 @endif
                             </td>
                             <td>{{ \App\Models\PurchaseOrder::statusLabel($o->status) }}</td>
-                            <td>
+                            <td class="print-hide-column">
                                 <div class="d-flex flex-wrap gap-1">
                                     <a href="{{ route('admin.purchase-orders.show', $o) }}" class="btn btn-sm btn-outline-secondary" title="View purchase order">
                                         View PO

@@ -4,18 +4,21 @@
 @section('content')
 <div class="page-wrapper">
     <div class="content">
-        <div class="page-header">
+        <div class="page-header d-flex justify-content-between align-items-center flex-wrap">
             <div class="add-item d-flex">
                 <div class="page-title">
                     <h4>All Sales Invoices</h4>
-                    <h6>{{ $scopeLabels[$scope] ?? 'All generated sales invoices' }}</h6>
+                    <h6 id="sales-invoices-scope-label">{{ $scopeLabels[$scope] ?? 'All generated sales invoices' }}</h6>
                 </div>
             </div>
+            @include('admin.partials.report-print-button')
         </div>
 
-        <div class="card mb-3">
+        <div id="sales-invoices-print-range" class="print-only mb-2"></div>
+
+        <div class="card mb-3 no-print">
             <div class="card-body">
-                <div class="row align-items-end">
+                <div class="row align-items-end g-3">
                     <div class="col-md-4 col-lg-3">
                         <label class="form-label" for="sales-invoice-filter">Filter by</label>
                         <select class="form-select" id="sales-invoice-filter">
@@ -23,6 +26,18 @@
                                 <option value="{{ $filterScope }}" @selected($scope === $filterScope)>{{ $label }}</option>
                             @endforeach
                         </select>
+                    </div>
+                    <div class="col-md-3 col-lg-2">
+                        <label class="form-label" for="sales-invoice-date-from">Starting date</label>
+                        <input type="date" class="form-control" id="sales-invoice-date-from">
+                    </div>
+                    <div class="col-md-3 col-lg-2">
+                        <label class="form-label" for="sales-invoice-date-to">Ending date</label>
+                        <input type="date" class="form-control" id="sales-invoice-date-to">
+                    </div>
+                    <div class="col-md-2 d-flex gap-2">
+                        <button type="button" class="btn btn-primary" id="apply-sales-invoice-filters">Apply</button>
+                        <button type="button" class="btn btn-outline-secondary" id="clear-sales-invoice-dates">Clear dates</button>
                     </div>
                 </div>
             </div>
@@ -52,9 +67,18 @@
                                 <th>Due Date</th>
                                 <th>Overdue</th>
                                 <th>Status</th>
-                                <th>Action</th>
+                                <th class="print-hide-column">Action</th>
                             </tr>
                         </thead>
+                        <tfoot>
+                            <tr class="fw-bold">
+                                <td colspan="5" class="text-end">Column totals</td>
+                                <td id="sales-invoices-total" class="text-end">$0.00</td>
+                                <td id="sales-invoices-paid" class="text-end">$0.00</td>
+                                <td id="sales-invoices-due" class="text-end">$0.00</td>
+                                <td colspan="4"></td>
+                            </tr>
+                        </tfoot>
                     </table>
                 </div>
             </div>
@@ -150,6 +174,50 @@
             return dataUrlTemplate.replace('__SCOPE__', scope);
         }
 
+        function getFilterAjaxData() {
+            return {
+                date_from: $('#sales-invoice-date-from').val(),
+                date_to: $('#sales-invoice-date-to').val(),
+            };
+        }
+
+        function formatCurrency(value) {
+            return '$' + (Number(value) || 0).toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+            });
+        }
+
+        function renderInvoiceTotals(totals) {
+            if (!totals) {
+                return;
+            }
+
+            $('#sales-invoices-total').text(formatCurrency(totals.total));
+            $('#sales-invoices-paid').text(formatCurrency(totals.paid));
+            $('#sales-invoices-due').text(formatCurrency(totals.due));
+        }
+
+        function updatePrintRange() {
+            const scopeLabel = $('#sales-invoice-filter option:selected').text();
+            const startDate = $('#sales-invoice-date-from').val() || 'Any date';
+            const endDate = $('#sales-invoice-date-to').val() || 'Any date';
+            $('#sales-invoices-scope-label').text(scopeLabel);
+            $('#sales-invoices-print-range').text(scopeLabel + ' - ' + startDate + ' to ' + endDate);
+        }
+
+        function reloadSalesInvoices() {
+            const startDate = $('#sales-invoice-date-from').val();
+            const endDate = $('#sales-invoice-date-to').val();
+            if (startDate && endDate && endDate < startDate) {
+                Swal.fire('Invalid date range', 'The ending date must be on or after the starting date.', 'warning');
+                return;
+            }
+
+            updatePrintRange();
+            paginationManager.reload(false);
+        }
+
         const salesInvoiceColumns = [
             { data: 'invoice_no', name: 'id' },
             { data: 'invoice_type_label', name: 'invoice_type', orderable: false, searchable: false },
@@ -162,7 +230,7 @@
             { data: 'due_date', name: 'due_date' },
             { data: 'overdue', name: 'overdue', orderable: false, searchable: false },
             { data: 'status', name: 'status', orderable: false, searchable: false },
-            { data: 'action', name: 'action', orderable: false, searchable: false }
+            { data: 'action', name: 'action', orderable: false, searchable: false, className: 'print-hide-column' }
         ];
 
         let paginationManager = DatatablePagination.attach({
@@ -171,6 +239,10 @@
             toolbarSelector: '#sales-invoices-dt-toolbar',
             scrollContainerSelector: '#sales-invoices-scroll-wrap',
             config: @json($datatableConfig),
+            getAjaxData: getFilterAjaxData,
+            onResponse: function (json) {
+                renderInvoiceTotals(json.totals);
+            },
             getAjaxUrl: function () {
                 return salesInvoicesDataUrl(currentScope);
             },
@@ -183,8 +255,9 @@
                         search: 'Search:',
                         searchPlaceholder: 'Search invoices...',
                     },
-                    drawCallback: function () {
+                    drawCallback: function (settings) {
                         feather.replace();
+                        renderInvoiceTotals(settings.json && settings.json.totals);
                     },
                 };
 
@@ -204,7 +277,12 @@
                 return Object.assign({}, shared, {
                     processing: true,
                     serverSide: true,
-                    ajax: salesInvoicesDataUrl(currentScope),
+                    ajax: {
+                        url: salesInvoicesDataUrl(currentScope),
+                        data: function (data) {
+                            Object.assign(data, getFilterAjaxData());
+                        },
+                    },
                     pageLength: pageLength,
                     lengthChange: false,
                     searching: true,
@@ -215,8 +293,16 @@
 
         $('#sales-invoice-filter').on('change', function () {
             currentScope = $(this).val();
+            updatePrintRange();
             paginationManager.setAjaxUrl();
         });
+
+        $('#apply-sales-invoice-filters').on('click', reloadSalesInvoices);
+        $('#clear-sales-invoice-dates').on('click', function () {
+            $('#sales-invoice-date-from, #sales-invoice-date-to').val('');
+            reloadSalesInvoices();
+        });
+        updatePrintRange();
 
         $(document).on('click', '.add-order-payment', function () {
             const orderId = $(this).data('id');

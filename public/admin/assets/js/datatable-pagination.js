@@ -470,6 +470,10 @@
                     const rows = json.data || [];
                     self.scrollState.total = json.recordsFiltered || 0;
 
+                    if (typeof self.options.onResponse === 'function') {
+                        self.options.onResponse(json, self.table);
+                    }
+
                     rows.forEach(function (row) {
                         self.table.row.add(row);
                     });

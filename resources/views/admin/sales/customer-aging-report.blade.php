@@ -10,7 +10,7 @@
                 <h4>Customer Aging Report</h4>
                 <h6>Outstanding customer balances aged as of the selected date.</h6>
             </div>
-            <button type="button" class="btn btn-outline-primary no-print" onclick="window.print()">Print report</button>
+            @include('admin.partials.report-print-button')
         </div>
 
         @if($errors->any())
@@ -106,7 +106,13 @@
 <style>
     @media print {
         .no-print,
-        .page-header {
+        .page-header,
+        .header,
+        #sidebar,
+        #collapsed-sidebar,
+        #global-loader,
+        .footer,
+        .sidebar-overlay {
             display: none !important;
         }
 
@@ -117,6 +123,10 @@
 
         .customer-aging-table {
             font-size: 9pt;
+        }
+
+        .table-responsive {
+            overflow: visible !important;
         }
     }
 </style>
